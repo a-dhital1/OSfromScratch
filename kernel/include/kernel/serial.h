@@ -1,5 +1,5 @@
-#ifndef SERIAL_H
-#define SERIAL_H
+#ifndef REMSSOS_SERIAL_H
+#define REMSSOS_SERIAL_H
 
 #include <stdbool.h>
 #include <stdint.h>

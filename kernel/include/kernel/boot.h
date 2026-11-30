@@ -1,6 +1,6 @@
 
-#ifndef BOOT_H
-#define BOOT_H
+#ifndef REMSSOS_BOOT_H
+#define REMSSOS_BOOT_H
 
 #include <stdint.h>
 #include <stdbool.h>

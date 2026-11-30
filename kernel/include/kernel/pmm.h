@@ -1,5 +1,5 @@
-#ifndef PMM_H
-#define PMM_H
+#ifndef REMSSOS_PMM_H
+#define REMSSOS_PMM_H
 
 #include <stdbool.h>
 #include <stdint.h>

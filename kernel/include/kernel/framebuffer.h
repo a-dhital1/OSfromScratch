@@ -1,6 +1,6 @@
 
-#ifndef FRAMEBUFFER_H
-#define FRAMEBUFFER_H
+#ifndef REMSSOS_FRAMEBUFFER_H
+#define REMSSOS_FRAMEBUFFER_H
 
 #include <limine.h>
 #include <stdint.h>
