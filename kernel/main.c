@@ -96,6 +96,8 @@ void kmain(void) {
 	__asm__ volatile ("int $0xF1");
 
 	serial_write("[IDT] Returned from IST test\n");
+	serial_write("[IDT] Starting genuine Double Fault test...\n");
+	double_fault_test();
 
 	/* Print physical memory map. */
 	print_memory_map();

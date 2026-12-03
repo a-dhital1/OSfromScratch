@@ -123,9 +123,33 @@ void interrupt_handler(struct interrupt_frame *frame) {
 
 	/* Report the stack pointer for actual double faults. */
 	if (frame->vector == 8) {
-		serial_write("[DOUBLE FAULT] Current RSP: ");
-		serial_write_hex(read_rsp());
+		uint64_t current_rsp = read_rsp();
+		uint64_t stack_base = tss_get_ist1_base();
+		uint64_t stack_top = tss_get_ist1();
+
+		serial_write("[DOUBLE FAULT] Handler RSP: ");
+		serial_write_hex(current_rsp);
 		serial_write("\n");
+
+		serial_write("[DOUBLE FAULT] IST1 base: ");
+		serial_write_hex(stack_base);
+		serial_write("\n");
+
+		serial_write("[DOUBLE FAULT] IST1 top: ");
+		serial_write_hex(stack_top);
+		serial_write("\n");
+
+		if (current_rsp >= stack_base && current_rsp < stack_top) {
+			serial_write("[DOUBLE FAULT] PASS: executing on IST1\n");
+		} else {
+			serial_write("[DOUBLE FAULT] FAIL: not executing on IST1\n");
+		}
+
+		serial_write("[DOUBLE FAULT] Halting CPU.\n");
+
+		for (;;) {
+			__asm__ volatile ("cli; hlt");
+		}
 	}
 
 	/* Page faults provide additional information through CR2. */
@@ -201,11 +225,13 @@ void idt_init(void) {
 	idt_set_gate(13, (uintptr_t)isr13, 0x8E, 0);
 	idt_set_gate(14, (uintptr_t)isr14, 0x8E, 0);
 
+	idt_set_gate(0xF1, (uintptr_t)isr_test_ist, 0x8E, 1);
+
+	/* Load the completed IDT. */
 	idtr.limit = sizeof(idt) - 1;
 	idtr.base = (uint64_t)(uintptr_t)idt;
 
 	idt_load(&idtr);
-	idt_set_gate(0xF1, (uintptr_t)isr_test_ist, 0x8E, 1);
 }
 
 _Static_assert(offsetof(struct interrupt_frame, r15) == 0, "Incorrect R15 offset");
@@ -225,7 +251,26 @@ uint8_t idt_get_ist(uint8_t vector) {
 }
 
 void double_fault_test(void) {
-	serial_write("[TEST] Triggering nested exception...\n");
+	serial_write("[TEST] Removing Invalid Opcode IDT gate...\n");
+
+	idt_clear_gate(6);
+
+	serial_write("[TEST] Vector 6 attributes: ");
+	serial_write_hex(idt[6].type_attr);
+	serial_write("\n");
+
+	serial_write("[TEST] Vector 6 selector: ");
+	serial_write_hex(idt[6].selector);
+	serial_write("\n");
+
+	serial_write("[TEST] Triggering Invalid Opcode...\n");
 
 	__asm__ volatile ("ud2");
+
+	/* We should never reach this point. */
+	serial_write("[TEST] ERROR: execution continued unexpectedly\n");
+}
+
+void idt_clear_gate(uint8_t vector) {
+	idt[vector].type_attr &= 0x7F;
 }
