@@ -18,16 +18,14 @@ static uint64_t gdt[] = {
 
 _Static_assert(sizeof(gdt) == 24, "GDT must contain three 8-byte descriptors");
 
+void gdt_load(const struct gdt_pointer *gdtr);
+
 void gdt_init(void) {
 	struct gdt_pointer gdtr;
 
 	gdtr.limit = sizeof(gdt) - 1;
-	gdtr.base = (uint64_t)&gdt[0];
+	gdtr.base = (uint64_t)(uintptr_t)gdt;
 
-	__asm__ volatile (
-		"lgdt %0"
-		:
-		: "m" (gdtr)
-		: "memory"
-	);
+	gdt_load(&gdtr);
+
 }

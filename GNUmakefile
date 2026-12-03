@@ -23,8 +23,14 @@ LIMINE_DIR := limine-binary
 # Locate C sources
 SOURCES := $(shell find kernel libk -name '*.c' -type f | LC_ALL=C sort)
 
+# Locate S sources
+ASM_SOURCES := $(shell find kernel libk -name '*.S' -type f | LC_ALL=C sort)
+
 # Convert source filenames into object filenames
 OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SOURCES))
+
+# Convert assembly source files into object files
+ASM_OBJECTS := $(patsubst %.S,$(BUILD_DIR)/asm/%.o,$(ASM_SOURCES))
 
 # Dependency files
 DEPS := $(OBJECTS:.o=.d)
@@ -76,10 +82,15 @@ $(BUILD_DIR)/%.o: %.c GNUmakefile
 	mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
+# Compile individual S files
+$(BUILD_DIR)/asm/%.o: %.S GNUmakefile
+	mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) -g -c $< -o $@
+
 # Link all object files
-$(BIN_DIR)/$(KERNEL): $(OBJECTS) linker.lds GNUmakefile
+$(BIN_DIR)/$(KERNEL): $(OBJECTS) $(ASM_OBJECTS) linker.lds GNUmakefile
 	mkdir -p $(BIN_DIR)
-	$(LD) $(LDFLAGS) $(OBJECTS) -o $@
+	$(LD) $(LDFLAGS) $(OBJECTS) $(ASM_OBJECTS) -o $@
 
 # Install the kernel and headers into sysroot
 install: all

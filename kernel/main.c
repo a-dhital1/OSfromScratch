@@ -8,6 +8,8 @@
 #include <kernel/serial.h>
 #include <kernel/pmm.h>
 #include <kernel/pmm_test.h>
+#include <kernel/gdt.h>
+#include <kernel/idt.h>
 
 static void halt(void) {
         for (;;) {
@@ -60,25 +62,43 @@ void kmain(void) {
         }
 	
 	/* Initialize Memory Map */
-	if (serial_init()) {
-		serial_write("[RemSSOS] Entered kmain\n");
-		print_memory_map();
-		
-		const struct limine_hhdm_response *hhdm = boot_hhdm();
-
-		if (hhdm == NULL) {
-			serial_write("[MEM] Limine did not provide an HHDM response\n");
-		} else {
-			serial_write("[MEM] HHDM offset: ");
-			serial_write_hex(hhdm->offset);
-			serial_write("\n");
-		}
+	if (!serial_init()) {
+		halt();
 	}
 
-	/* Initialize PMM */
+	serial_write("[RemSSOS] Entered kmain\n");
+		
+	
+	/* Initialize the Global Descriptor Table. */
+	serial_write("[GDT] Loading GDT...\n");
+	gdt_init();
+	serial_write("[GDT] GDT initialized successfully\n");
+
+	/* Initialize the Interrupt Descriptor Table. */
+	serial_write("[IDT] Loading IDT...\n");
+	idt_init();
+	serial_write("[IDT] IDT initialized successfully\n");
+	serial_write("[IDT] Triggering breakpoint test...\n");
+	__asm__ volatile ("int3");
+	serial_write("[IDT] Returned from breakpoint handler\n");
+
+	/* Print physical memory map. */
+	print_memory_map();
+
+	/* Retrieve Higher Half Direct Map information. */
 	const struct limine_hhdm_response *hhdm = boot_hhdm();
 
-	if (hhdm == NULL || !pmm_init(boot_memory_map(), hhdm->offset)) {
+	if (hhdm == NULL) {
+		serial_write("[MEM] Limine did not provide an HHDM response\n");
+		halt();
+	}
+
+	serial_write("[MEM] HHDM offset: ");
+	serial_write_hex(hhdm->offset);
+	serial_write("\n");
+
+	/* Initialize Physical Memory Manager */
+	if (!pmm_init(boot_memory_map(), hhdm->offset)) {
 		serial_write("[PMM] Initialization failed\n");
 		halt();
 	}
