@@ -126,5 +126,20 @@ isr_common:
 	/* Restore CPU execution state. */
 	iretq
 
+/*
+ * Test interrupt using IST1.
+ *
+ * Unlike a CPU-generated exception, the INT instruction
+ * does not push an error code. We therefore supply one
+ * ourselves to maintain the common interrupt-frame layout.
+ */
+.global isr_test_ist
+.type isr_test_ist, @function
+
+isr_test_ist:
+	pushq $0
+	pushq $0xF1
+	jmp isr_common
+
 .section .note.GNU-stack,"",@progbits
 

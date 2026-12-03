@@ -43,5 +43,8 @@ void isr8(void);
 void isr13(void);
 void isr14(void);
 void interrupt_handler(struct interrupt_frame *frame);
+uint8_t idt_get_ist(uint8_t vector);
+void double_fault_test(void);
+void isr_test_ist(void);
 
 #endif

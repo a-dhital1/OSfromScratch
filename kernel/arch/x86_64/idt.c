@@ -3,6 +3,7 @@
 
 #include <kernel/idt.h>
 #include <kernel/serial.h>
+#include <kernel/tss.h>
 
 /*
  * One IDT gate descriptor.
@@ -52,6 +53,17 @@ static const char *exception_name(uint64_t vector) {
 	}
 }
 
+static inline uint64_t read_rsp(void) {
+	uint64_t rsp;
+
+	__asm__ volatile (
+		"mov %%rsp, %0"
+		: "=r"(rsp)
+	);
+
+	return rsp;
+}
+
 static inline uint64_t read_cr2(void) {
 	uint64_t address;
 
@@ -62,6 +74,7 @@ static inline uint64_t read_cr2(void) {
 
 	return address;
 }
+
 
 void interrupt_handler(struct interrupt_frame *frame) {
 	serial_write("\n[EXCEPTION] ");
@@ -80,6 +93,41 @@ void interrupt_handler(struct interrupt_frame *frame) {
 	serial_write_hex(frame->rip);
 	serial_write("\n");
 
+	/* Test whether the CPU switched to IST1. */
+	if (frame->vector == 0xF1) {
+		uint64_t current_rsp = read_rsp();
+
+		uint64_t stack_base = tss_get_ist1_base();
+		uint64_t stack_top = tss_get_ist1();
+
+		serial_write("[IST TEST] Handler RSP: ");
+		serial_write_hex(current_rsp);
+		serial_write("\n");
+
+		serial_write("[IST TEST] Stack base: ");
+		serial_write_hex(stack_base);
+		serial_write("\n");
+
+		serial_write("[IST TEST] Stack top: ");
+		serial_write_hex(stack_top);
+		serial_write("\n");
+
+		if (current_rsp >= stack_base && current_rsp < stack_top) {
+			serial_write("[IST TEST] PASS: CPU switched to IST1\n");
+		} else {
+			serial_write("[IST TEST] FAIL: RSP is outside IST1\n");
+		}
+
+		return;
+	}
+
+	/* Report the stack pointer for actual double faults. */
+	if (frame->vector == 8) {
+		serial_write("[DOUBLE FAULT] Current RSP: ");
+		serial_write_hex(read_rsp());
+		serial_write("\n");
+	}
+
 	/* Page faults provide additional information through CR2. */
 	if (frame->vector == 14) {
 		serial_write("[EXCEPTION] Faulting virtual address: ");
@@ -87,20 +135,20 @@ void interrupt_handler(struct interrupt_frame *frame) {
 		serial_write("\n");
 	}
 
-	/*
-	 * Breakpoints are recoverable.
-	 * Other exceptions are fatal for now.
-	*/
+	/* Breakpoints are recoverable. */
 	if (frame->vector == 3) {
 		return;
 	}
 
+	/* All other exceptions are fatal for now. */
 	serial_write("[EXCEPTION] Fatal exception. Halting CPU.\n");
 
 	for (;;) {
 		__asm__ volatile ("cli; hlt");
 	}
 }
+
+
 
 /*
  * Configure one IDT gate.
@@ -112,13 +160,23 @@ void interrupt_handler(struct interrupt_frame *frame) {
 static void idt_set_gate(
 	uint8_t vector,
 	uintptr_t handler,
-	uint8_t flags
+	uint8_t flags,
+	uint8_t ist
 ) {
 	struct idt_entry *entry = &idt[vector];
 
-	entry->offset_low  = handler & 0xFFFF;
-	entry->selector    = 0x08;
-	entry->ist         = 0;
+	entry->offset_low = handler & 0xFFFF;
+	entry->selector   = 0x08;
+
+	/*
+	 * Bits 0-2 specify the IST index.
+	 * 0 = use the current stack.
+	 * 1 = use TSS IST1.
+	 *
+	 * The upper five bits must remain zero.
+	 */
+	entry->ist = ist & 0x07;
+
 	entry->type_attr   = flags;
 	entry->offset_mid  = (handler >> 16) & 0xFFFF;
 	entry->offset_high = (handler >> 32) & 0xFFFFFFFF;
@@ -133,17 +191,21 @@ void idt_load(const struct idt_pointer *idtr);
 void idt_init(void) {
 	struct idt_pointer idtr;
 
-	idt_set_gate(0,  (uintptr_t)isr0,  0x8E);
-	idt_set_gate(3,  (uintptr_t)isr3,  0x8E);
-	idt_set_gate(6,  (uintptr_t)isr6,  0x8E);
-	idt_set_gate(8,  (uintptr_t)isr8,  0x8E);
-	idt_set_gate(13, (uintptr_t)isr13, 0x8E);
-	idt_set_gate(14, (uintptr_t)isr14, 0x8E);
+	idt_set_gate(0,  (uintptr_t)isr0,  0x8E, 0);
+	idt_set_gate(3,  (uintptr_t)isr3,  0x8E, 0);
+	idt_set_gate(6,  (uintptr_t)isr6,  0x8E, 0);
+
+	/* Double Fault: use TSS IST1. */
+	idt_set_gate(8,  (uintptr_t)isr8,  0x8E, 1);
+
+	idt_set_gate(13, (uintptr_t)isr13, 0x8E, 0);
+	idt_set_gate(14, (uintptr_t)isr14, 0x8E, 0);
 
 	idtr.limit = sizeof(idt) - 1;
 	idtr.base = (uint64_t)(uintptr_t)idt;
 
 	idt_load(&idtr);
+	idt_set_gate(0xF1, (uintptr_t)isr_test_ist, 0x8E, 1);
 }
 
 _Static_assert(offsetof(struct interrupt_frame, r15) == 0, "Incorrect R15 offset");
@@ -157,3 +219,13 @@ _Static_assert(offsetof(struct interrupt_frame, rip) == 136, "Incorrect RIP offs
 _Static_assert(offsetof(struct interrupt_frame, rflags) == 152, "Incorrect RFLAGS offset");
 
 _Static_assert(sizeof(struct interrupt_frame) == 160, "Incorrect interrupt frame size");
+
+uint8_t idt_get_ist(uint8_t vector) {
+	return idt[vector].ist & 0x07;
+}
+
+void double_fault_test(void) {
+	serial_write("[TEST] Triggering nested exception...\n");
+
+	__asm__ volatile ("ud2");
+}

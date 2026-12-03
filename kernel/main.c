@@ -10,6 +10,7 @@
 #include <kernel/pmm_test.h>
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
+#include <kernel/tss.h>
 
 static void halt(void) {
         for (;;) {
@@ -74,13 +75,27 @@ void kmain(void) {
 	gdt_init();
 	serial_write("[GDT] GDT initialized successfully\n");
 
+	serial_write("[TSS] IST1 stack address: ");
+	serial_write_hex(tss_get_ist1());
+	serial_write("\n");
+
+	serial_write("[GDT] Task Register: ");
+	serial_write_hex(gdt_read_task_register());
+	serial_write("\n");
+
 	/* Initialize the Interrupt Descriptor Table. */
 	serial_write("[IDT] Loading IDT...\n");
 	idt_init();
 	serial_write("[IDT] IDT initialized successfully\n");
-	serial_write("[IDT] Triggering breakpoint test...\n");
-	__asm__ volatile ("int3");
-	serial_write("[IDT] Returned from breakpoint handler\n");
+	serial_write("[IDT] Double Fault IST index: ");
+	serial_write_hex(idt_get_ist(8));
+	serial_write("\n");
+
+	serial_write("[IDT] Triggering IST stack test...\n");
+
+	__asm__ volatile ("int $0xF1");
+
+	serial_write("[IDT] Returned from IST test\n");
 
 	/* Print physical memory map. */
 	print_memory_map();

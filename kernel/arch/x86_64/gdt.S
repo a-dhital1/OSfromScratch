@@ -23,3 +23,13 @@ gdt_load:
 	ret
 
 .size gdt_load, . - gdt_load
+
+.global tss_load
+.type tss_load, @function
+
+tss_load:
+	movw $0x18, %ax
+	ltr %ax
+	ret
+
+.size tss_load, . - tss_load
